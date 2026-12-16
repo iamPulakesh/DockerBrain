@@ -2,7 +2,7 @@ FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /app
 COPY build.gradle settings.gradle gradlew ./
 COPY gradle gradle
-RUN ./gradlew dependencies
+RUN chmod +x gradlew && ./gradlew dependencies
 COPY src src
 RUN ./gradlew bootJar
 

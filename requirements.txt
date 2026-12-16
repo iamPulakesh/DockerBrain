@@ -1,4 +1,4 @@
 click>=8.0
-docker>=6.0
-rich>=13.0
-textual>=0.85
+docker>=7.0
+rich>=13.3.3
+textual>=4.0

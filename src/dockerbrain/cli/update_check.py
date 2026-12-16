@@ -1,50 +1,49 @@
-"""CLI update checker — moved from utils.py, CLI-startup-only concern."""
+"""New-release notice, based on a cached answer so it never delays a command."""
 
 from __future__ import annotations
 
+from pathlib import Path
 
-def check_for_updates() -> str | None:
-    """Check PyPI for a newer version. Returns latest version string or None."""
+_CHECK_EVERY_SECONDS = 86400
 
+
+def _cache_file() -> Path:
+    return Path.home() / ".dockerbrain" / ".update_check.json"
+
+
+def _parse_version(version: str) -> tuple[int, ...]:
+    return tuple(int(x) if x.isdigit() else 0 for x in (version.split(".") + ["0", "0"])[:3])
+
+
+def read_cache() -> tuple[str | None, bool]:
+    """Return (newer version or None, whether the cache is due for a refresh)."""
+    import json
+    import time
+
+    from dockerbrain import __version__
+
+    try:
+        data = json.loads(_cache_file().read_text(encoding="utf-8"))
+        latest = str(data["latest_version"])
+        stale = time.time() - float(data["last_check"]) > _CHECK_EVERY_SECONDS
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, True
+    return (latest if _parse_version(latest) > _parse_version(__version__) else None), stale
+
+
+def refresh_cache() -> None:
+    """Ask PyPI for the latest version. Any failure just means trying again later."""
     import json
     import time
     from urllib import request
-    from pathlib import Path
-    from dockerbrain import __version__
-
-    cache_file = Path.home() / ".dockerbrain" / ".update_check.json"
-    now = time.time()
-
-    def parse_version(v: str) -> tuple:
-        return tuple(
-            int(x) if x.isdigit() else 0 for x in (v.split(".") + ["0", "0"])[:3]
-        )
-
-    if cache_file.exists():
-        try:
-            cache_data = json.loads(cache_file.read_text())
-            if now - cache_data.get("last_check", 0) < 86400:
-                latest_cached = cache_data.get("latest_version")
-                if latest_cached and parse_version(latest_cached) > parse_version(
-                    __version__
-                ):
-                    return latest_cached
-                return None
-        except Exception:
-            pass
 
     try:
-        req = request.Request("https://pypi.org/pypi/dockerbrain/json")
-        with request.urlopen(req, timeout=1.5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            latest = data["info"]["version"]
-
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps({"last_check": now, "latest_version": latest}))
-
-        if parse_version(latest) > parse_version(__version__):
-            return latest
+        with request.urlopen("https://pypi.org/pypi/dockerbrain/json", timeout=5) as resp:
+            latest = json.loads(resp.read().decode("utf-8"))["info"]["version"]
+        path = _cache_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"last_check": time.time(), "latest_version": latest}), encoding="utf-8"
+        )
     except Exception:
         pass
-
-    return None

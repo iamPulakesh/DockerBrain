@@ -44,12 +44,14 @@ def get_template(name: str) -> dict[str, str] | None:
     meta = TEMPLATES_META.get(key)
     if not meta:
         return None
-    
-    try:
-        content = importlib.resources.files("dockerbrain.templates.data").joinpath(f"{key}.Dockerfile").read_text(encoding="utf-8")
-    except Exception:
-        content = ""
-        
+
+    # A missing file is a packaging bug and must fail loudly, not produce an empty Dockerfile.
+    content = (
+        importlib.resources.files("dockerbrain.templates.data")
+        .joinpath(f"{key}.Dockerfile")
+        .read_text(encoding="utf-8")
+    )
+
     return {
         "name": meta["name"],
         "description": meta["description"],

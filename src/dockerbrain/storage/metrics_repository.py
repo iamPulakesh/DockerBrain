@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from dockerbrain.storage.database import Database
@@ -18,15 +19,12 @@ class MetricsRepository:
 
     def store_snapshot(self, snap: ContainerSnapshot) -> None:
         """Persist a single ContainerSnapshot row."""
-        with self._db.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO container_metrics
-                    (timestamp, container, status, cpu_percent,
-                     mem_usage_mb, mem_limit_mb, mem_percent,
-                     net_rx_bytes, net_tx_bytes, is_idle, idle_polls)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+        self.store_snapshots([snap])
+
+    def store_snapshots(self, snaps: list[ContainerSnapshot]) -> None:
+        """Persist several snapshots in one transaction."""
+        self._insert(
+            [
                 (
                     snap.timestamp,
                     snap.name,
@@ -39,13 +37,37 @@ class MetricsRepository:
                     snap.net_tx_bytes,
                     int(snap.is_idle),
                     snap.idle_polls,
-                ),
+                )
+                for snap in snaps
+            ]
+        )
+
+    def _insert(self, rows: list[tuple]) -> None:
+        if not rows:
+            return
+        with self._db.session() as conn:
+            conn.executemany(
+                """
+                INSERT INTO container_metrics
+                    (timestamp, container, status, cpu_percent,
+                     mem_usage_mb, mem_limit_mb, mem_percent,
+                     net_rx_bytes, net_tx_bytes, is_idle, idle_polls)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
             )
-            conn.commit()
+
+    def prune(self, days: int) -> int:
+        """Delete metrics older than *days* days. Returns the number of rows removed."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self._db.session() as conn:
+            return conn.execute(
+                "DELETE FROM container_metrics WHERE timestamp < ?", (cutoff,)
+            ).rowcount
 
     def get_recent(self, container: str, limit: int = 60) -> list[dict]:
         """Retrieve the most recent *limit* rows for a given container."""
-        with self._db.connect() as conn:
+        with self._db.session() as conn:
             cursor = conn.execute(
                 "SELECT * FROM container_metrics WHERE container = ? ORDER BY id DESC LIMIT ?",
                 (container, limit),
@@ -55,7 +77,7 @@ class MetricsRepository:
 
     def get_since(self, since_iso: str, container: str | None = None) -> list[dict]:
         """Return all rows with timestamp >= *since_iso*."""
-        with self._db.connect() as conn:
+        with self._db.session() as conn:
             if container:
                 cursor = conn.execute(
                     "SELECT * FROM container_metrics WHERE timestamp >= ? AND container = ? ORDER BY timestamp",
@@ -71,7 +93,7 @@ class MetricsRepository:
 
     def get_all_container_names(self) -> list[str]:
         """Return distinct container names from the metrics table."""
-        with self._db.connect() as conn:
+        with self._db.session() as conn:
             cursor = conn.execute(
                 "SELECT DISTINCT container FROM container_metrics ORDER BY container"
             )
@@ -82,8 +104,6 @@ class MetricsRepository:
 
         Handles both ``mem_usage_mb`` and raw byte keys (``mem_usage``).
         """
-        from datetime import datetime, timezone
-
         name = row.get("name", "unknown")
         cpu_pct = row.get("cpu_percent", 0.0)
 
@@ -105,19 +125,12 @@ class MetricsRepository:
         idle_polls = row.get("idle_polls", 0)
         ts = row.get("timestamp", datetime.now(timezone.utc).isoformat())
 
-        with self._db.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO container_metrics
-                    (timestamp, container, status, cpu_percent,
-                     mem_usage_mb, mem_limit_mb, mem_percent,
-                     net_rx_bytes, net_tx_bytes, is_idle, idle_polls)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+        self._insert(
+            [
                 (
                     ts, name, row.get("status", "running"), cpu_pct,
                     mem_usage_mb, mem_limit_mb, mem_pct,
                     net_rx, net_tx, is_idle, idle_polls,
-                ),
-            )
-            conn.commit()
+                )
+            ]
+        )

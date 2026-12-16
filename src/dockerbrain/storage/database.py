@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 DEFAULT_DB_PATH = Path.home() / ".dockerbrain" / "metrics.db"
 
 # Module-level path — can be monkeypatched in tests
 _DB_PATH = DEFAULT_DB_PATH
 
-_METRICS_SCHEMA = """
+_SCHEMA = """
 CREATE TABLE IF NOT EXISTS container_metrics (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp       TEXT    NOT NULL,
@@ -25,9 +27,8 @@ CREATE TABLE IF NOT EXISTS container_metrics (
     is_idle         INTEGER DEFAULT 0,
     idle_polls      INTEGER DEFAULT 0
 );
-"""
-
-_AI_SCHEMA = """
+CREATE INDEX IF NOT EXISTS idx_metrics_timestamp ON container_metrics (timestamp);
+CREATE INDEX IF NOT EXISTS idx_metrics_container ON container_metrics (container, id);
 CREATE TABLE IF NOT EXISTS ai_suggestions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp       TEXT    NOT NULL,
@@ -46,10 +47,18 @@ class Database:
     def connect(self) -> sqlite3.Connection:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self._db_path))
-        conn.execute(_METRICS_SCHEMA)
-        conn.execute(_AI_SCHEMA)
-        conn.commit()
+        conn.executescript(_SCHEMA)
         return conn
+
+    @contextmanager
+    def session(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection, commit on success, and always close it."""
+        conn = self.connect()
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
 
 def get_connection() -> sqlite3.Connection:

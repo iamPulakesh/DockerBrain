@@ -14,6 +14,7 @@ RUN mix assets.deploy && mix release
 FROM alpine:3.20
 RUN apk add --no-cache libstdc++ openssl ncurses-libs
 WORKDIR /app
+# Replace 'app' here and in CMD with your release name
 COPY --from=builder /app/_build/prod/rel/app ./
 
 EXPOSE 4000

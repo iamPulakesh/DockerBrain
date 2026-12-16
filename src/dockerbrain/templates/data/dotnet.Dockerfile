@@ -11,4 +11,5 @@ COPY --from=build /app/publish .
 
 EXPOSE 8080
 
+# Replace App.dll with your project's name
 CMD ["dotnet", "App.dll"]

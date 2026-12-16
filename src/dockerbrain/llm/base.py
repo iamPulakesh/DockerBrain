@@ -16,10 +16,12 @@ class LLMProvider(ABC):
         self.config = config
 
     @abstractmethod
-    def generate(self, prompt: str, system_instruction: str) -> str: ...
+    def stream(self, prompt: str, system_instruction: str) -> Iterator[str]:
+        """Yield the response text in chunks."""
 
-    @abstractmethod
-    def stream(self, prompt: str, system_instruction: str) -> Iterator[str]: ...
+    def generate(self, prompt: str, system_instruction: str) -> str:
+        """Return the whole response at once."""
+        return strip_code_fences("".join(self.stream(prompt, system_instruction)))
 
 
 def strip_code_fences(text: str) -> str:
