@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 
 import pytest
@@ -278,10 +279,17 @@ def test_refresh_does_not_query_the_terminal(drive, client, monkeypatch):
     """Each query takes milliseconds on Windows, and one per table cell froze the screen."""
     calls = []
 
+    def count_call(*_):
+        calls.append(1)
+        return os.terminal_size((80, 24))
+
     async def scenario(h):
-        monkeypatch.setattr("rich.console.os.get_terminal_size", lambda *_: calls.append(1) or (80, 24))
         client.add("extra-long-container-name")
-        await h.refresh()
+        # Undone right after the refresh: this is the real os module, and pytest itself
+        # calls the same function to print its progress.
+        with monkeypatch.context() as patch:
+            patch.setattr("rich.console.os.get_terminal_size", count_call)
+            await h.refresh()
         assert "extra-long-container-name" in h.names
         assert h.app.console.size == (140, 40)
         assert calls == []
