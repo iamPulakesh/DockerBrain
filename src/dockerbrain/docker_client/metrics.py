@@ -1,7 +1,6 @@
-"""Docker-stats-specific CPU calculation."""
+"""Docker stats parsing: CPU, memory, network and uptime."""
 
 from __future__ import annotations
-
 
 from datetime import datetime, timezone
 
@@ -47,18 +46,20 @@ def parse_container_stats(
     cache = mem_stats.get("stats", {}).get("inactive_file", 0)
     if not cache:
         cache = mem_stats.get("stats", {}).get("cache", 0)
-    mem_usage = mem_raw - cache
+    mem_usage = max(mem_raw - cache, 0)
 
     mem_usage_mb = mem_usage / (1024 * 1024)
     mem_limit_mb = mem_limit / (1024 * 1024)
     mem_percent = (mem_usage / mem_limit) * 100.0 if mem_limit else 0.0
 
-    networks = raw.get("networks", {})
+    networks = raw.get("networks") or {}
     net_rx = sum(v.get("rx_bytes", 0) for v in networks.values())
     net_tx = sum(v.get("tx_bytes", 0) for v in networks.values())
 
     uptime_secs = 0.0
-    if status == "running":
+    if status == "paused" and previous_paused_uptime:
+        uptime_secs = previous_paused_uptime
+    elif status in ("running", "paused"):
         if started_at:
             try:
                 timestamp = started_at.replace("Z", "+00:00")
@@ -74,8 +75,6 @@ def parse_container_stats(
                 uptime_secs = (datetime.now(timezone.utc) - start_time).total_seconds()
             except (ValueError, TypeError):
                 pass
-    elif status == "paused":
-        uptime_secs = previous_paused_uptime
 
     return {
         "mem_usage_mb": mem_usage_mb,

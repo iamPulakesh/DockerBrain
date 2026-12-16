@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from dockerbrain.config.settings import LLMConfig
-from dockerbrain.llm.base import LLMProvider
+from typing import TYPE_CHECKING
+
 from dockerbrain.llm.anthropic_provider import AnthropicProvider
+from dockerbrain.llm.base import LLMProvider
 from dockerbrain.llm.openai_compat_provider import OpenAICompatProvider
+
+if TYPE_CHECKING:
+    from dockerbrain.config.settings import LLMConfig
 
 _PROVIDERS: dict[str, type[LLMProvider]] = {
     "anthropic": AnthropicProvider,

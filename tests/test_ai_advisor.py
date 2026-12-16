@@ -4,6 +4,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from docker.errors import DockerException
 
 from dockerbrain.advisor.service import AIAdvisor, run_ai_suggest
 from dockerbrain.ui.cli.tables import render_findings_table, parse_findings_json
@@ -58,7 +59,7 @@ class TestRenderCompactTable:
 
 class TestBuildContainerPrompt:
     @patch("dockerbrain.advisor.service.get_provider")
-    @patch("dockerbrain.advisor.service.docker.from_env")
+    @patch("dockerbrain.docker_client.connection.docker.from_env")
     @patch("dockerbrain.advisor.service.MetricsRepository")
     @patch("dockerbrain.advisor.service.load_llm_config")
     def test_includes_metrics(self, mock_cfg, mock_repo_cls, mock_docker, mock_provider):
@@ -85,7 +86,7 @@ class TestBuildContainerPrompt:
         ]
         repo.get_all_container_names.return_value = ["web-app"]
         mock_repo_cls.return_value = repo
-        mock_docker.side_effect = Exception("no docker")
+        mock_docker.side_effect = DockerException("no docker")
 
         advisor = AIAdvisor()
         advisor._metrics_repo = repo
@@ -97,7 +98,7 @@ class TestBuildContainerPrompt:
         assert "300.0" in prompt
 
     @patch("dockerbrain.advisor.service.get_provider")
-    @patch("dockerbrain.advisor.service.docker.from_env")
+    @patch("dockerbrain.docker_client.connection.docker.from_env")
     @patch("dockerbrain.advisor.service.MetricsRepository")
     @patch("dockerbrain.advisor.service.load_llm_config")
     def test_handles_no_data(self, mock_cfg, mock_repo_cls, mock_docker, mock_provider):
@@ -113,7 +114,7 @@ class TestBuildContainerPrompt:
         assert "Container Metrics Report" in prompt
 
     @patch("dockerbrain.advisor.service.get_provider")
-    @patch("dockerbrain.advisor.service.docker.from_env")
+    @patch("dockerbrain.docker_client.connection.docker.from_env")
     @patch("dockerbrain.advisor.service.MetricsRepository")
     @patch("dockerbrain.advisor.service.load_llm_config")
     def test_includes_all_containers_when_none_specified(
@@ -125,7 +126,7 @@ class TestBuildContainerPrompt:
         repo.get_since.return_value = []
         repo.get_all_container_names.return_value = ["a", "b"]
         mock_repo_cls.return_value = repo
-        mock_docker.side_effect = Exception("no docker")
+        mock_docker.side_effect = DockerException("no docker")
         advisor = AIAdvisor()
         advisor._metrics_repo = repo
         prompt = advisor._build_container_prompt(None, window_minutes=30)
@@ -133,7 +134,7 @@ class TestBuildContainerPrompt:
         assert "### b" in prompt
 
     @patch("dockerbrain.advisor.service.get_provider")
-    @patch("dockerbrain.advisor.service.docker.from_env")
+    @patch("dockerbrain.docker_client.connection.docker.from_env")
     @patch("dockerbrain.advisor.service.MetricsRepository")
     @patch("dockerbrain.advisor.service.load_llm_config")
     def test_prompt_contains_metrics_report(
@@ -145,7 +146,7 @@ class TestBuildContainerPrompt:
         repo.get_since.return_value = []
         repo.get_all_container_names.return_value = ["x"]
         mock_repo_cls.return_value = repo
-        mock_docker.side_effect = Exception("no docker")
+        mock_docker.side_effect = DockerException("no docker")
         advisor = AIAdvisor()
         advisor._metrics_repo = repo
         prompt = advisor._build_container_prompt(None, window_minutes=30)

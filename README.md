@@ -28,68 +28,82 @@
 
 ---
 
-## Usage
+## Quick Start
 
-DockerBrain exposes all functionality through the terminal. Run the following to see all available commands and options:
-
-```bash
-dockerb --help
-```
-
-Each command also has its own help page, for example `dockerb suggest --help`, `dockerb template --help`, etc.
-
----
-
-
-## Installation
-
-**Requirements:** Python 3.10+ and a running Docker daemon.
-
-**Recommended**:
+You need Python 3.10+ and a running Docker daemon.
 
 ```bash
-uv tool install dockerbrain
+uv tool install "dockerbrain[all]"   # or: pip install "dockerbrain[all]"
+dockerb monitor                      # live dashboard, no setup needed
 ```
 
-**Or with pip:**
+`[all]` adds the OpenAI and Anthropic SDKs for the AI features. Use `dockerbrain[openai]` or `dockerbrain[anthropic]` for just one, or plain `dockerbrain` if you only want monitoring and templates.
 
-```bash
-pip install dockerbrain           # Fast install (Without LLM SDKs)
-pip install "dockerbrain[all]"    # Install all LLM SDKs
-pip install "dockerbrain[provider_name]" # If you only use specified provider (e.g. 'openai', 'anthropic')
-```
-
-Verify:
-
-```bash
-dockerb --version
-```
-
-### Configure an LLM Provider
+To turn on the AI features, run the guided setup and then check it:
 
 ```bash
 dockerb init
+dockerb env
 ```
 
-This creates `.dockerbrainrc` in `~/.dockerbrain/`. Open it with `dockerb config` and set your key:
-
-```ini
-[llm]
-provider = "choose_provider"
-model    = "choose_model"
-api_key  = "your_key_here"
-```
-
-| Provider | API Key | Link |
-|---|:---:|---|
-| OpenAI | Required | [platform.openai.com](https://platform.openai.com/api-keys) |
-| Anthropic | Required | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
-
-> Only `suggest` command need an API key to scan issues and suggest optimizations.
+| Provider | Get an API key |
+|---|---|
+| OpenAI | [platform.openai.com](https://platform.openai.com/api-keys) |
+| Anthropic | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
 
 ---
 
+## Usage
 
+### Dashboard
+
+`dockerb monitor` shows every container with live CPU, memory, network and status, plus the logs of the selected one.
+
+| Key | Action |
+|---|---|
+| `↑` `↓` | Select a container |
+| `p` | Start, pause or resume |
+| `s` / `t` | Stop / restart |
+| `x` | Remove a stopped container (asks first) |
+| `i` | Ask the AI why a container crashed or is unhealthy |
+| `r` | Refresh, or return from a scan to the logs |
+| `e` / `Esc` | Full-screen logs / back |
+| `c` | Change sorting (name, CPU, memory) |
+| `q` | Quit |
+
+### AI suggestions
+
+```bash
+dockerb suggest                       # all containers
+dockerb suggest -c my-app -w 60       # one container, last 60 minutes of history
+dockerb suggest -f ./Dockerfile       # review a Dockerfile
+dockerb suggest --last                # show the previous answer again
+```
+
+Metric history is recorded while `dockerb monitor` runs. Without it, `suggest` uses a single live reading.
+
+**What is sent:** container metrics and state, the Dockerfile, or the last 100 log lines go to the provider you configured. Values that look like passwords, tokens or keys are masked first. This is best effort, so review anything highly sensitive yourself.
+
+### Dockerfile templates
+
+```bash
+dockerb template            # list all 30 templates
+dockerb template fastapi    # create a Dockerfile and .dockerignore
+```
+
+### Configuration
+
+Settings live in `~/.dockerbrain/.dockerbrainrc`. Open the file with `dockerb config`.
+
+| `[monitor]` setting | Default | Meaning |
+|---|---|---|
+| `interval` | `1` | Seconds between polls |
+| `alert_memory_pct` | `70` | Memory % that shows `WARNING` (`CRITICAL` is above 85) |
+| `alert_cpu_idle` | `0.1` | CPU % below which a container counts as idle |
+| `idle_consecutive_polls` | `5` | Idle polls in a row before it shows `IDLE` |
+| `history_days` | `7` | Days of metrics to keep (`0` keeps everything) |
+
+---
 
 ## Development
 

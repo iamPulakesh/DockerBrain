@@ -1,21 +1,47 @@
 """template list + template use commands."""
 
+from __future__ import annotations
+
 import click
 
+_DOCKERIGNORE = """\
+.git
+.gitignore
+.dockerignore
+Dockerfile
+.env
+.env.*
+.venv
+venv
+.idea
+.vscode
+**/node_modules
+**/__pycache__
+**/*.pyc
+"""
 
-class _NoHelpOptGroup(click.Group):
-    """Group that hides the --help option from the help output."""
 
-    def get_help_option(self, ctx: click.Context) -> click.Option | None:
-        opt = super().get_help_option(ctx)
-        if opt:
-            opt.hidden = True
-        return opt
+class _TemplateGroup(click.Group):
+    """Lets `dockerb template fastapi` work as a shortcut for `template use fastapi`."""
+
+    def resolve_command(self, ctx: click.Context, args: list[str]):
+        if args and args[0] not in self.commands and not args[0].startswith("-"):
+            args = ["use", *args]
+        return super().resolve_command(ctx, args)
 
 
-@click.group(cls=_NoHelpOptGroup)
-def template() -> None:
-    """Browse and use curated Dockerfile templates."""
+@click.group(cls=_TemplateGroup, invoke_without_command=True)
+@click.pass_context
+def template(ctx: click.Context) -> None:
+    """Browse and use curated Dockerfile templates.
+
+    \b
+    Examples:
+      dockerb template            List all templates
+      dockerb template fastapi    Create a Dockerfile for FastAPI
+    """
+    if ctx.invoked_subcommand is None:
+        ctx.invoke(template_list)
 
 
 @template.command("list")
@@ -58,55 +84,48 @@ def template_use(name: str, force: bool) -> None:
       dockerb template use nextjs --force
       dockerb template use go
     """
+    import difflib
     from pathlib import Path
 
-    from rich.prompt import Confirm
     from rich.syntax import Syntax
 
     from dockerbrain.templates.registry import get_template, get_template_names
-    from dockerbrain.ui.cli.console import get_console
+    from dockerbrain.ui.cli import console as console_module
 
-    console = get_console()
+    console = console_module.get_console()
     tpl = get_template(name)
 
     if tpl is None:
-        console.print(f"[red]Unknown template:[/] [bold]{name}[/]")
-        console.print(f"[dim]Available: {', '.join(get_template_names())}[/]")
-        return
+        names = get_template_names()
+        close = difflib.get_close_matches(name.lower(), names, n=3)
+        hint = (
+            f"Did you mean: {', '.join(close)}?" if close else f"Available: {', '.join(names)}"
+        )
+        raise click.ClickException(f"Unknown template '{name}'. {hint}")
 
     dockerfile_path = Path("Dockerfile")
 
     if dockerfile_path.exists() and not force:
-        if not Confirm.ask(
-            "[yellow]Dockerfile already exists.[/] Overwrite?",
-            default=False,
-        ):
+        if not console_module.is_interactive():
+            raise click.ClickException("Dockerfile already exists. Use --force to overwrite it.")
+        if not click.confirm("Dockerfile already exists. Overwrite?", default=False):
             console.print("[dim]Skipped. No changes made.[/]")
             return
 
-    dockerfile_path.write_text(tpl["dockerfile"], encoding="utf-8")
+    # newline="\n": Dockerfiles with Windows line endings can break shell commands.
+    dockerfile_path.write_text(tpl["dockerfile"], encoding="utf-8", newline="\n")
     console.print(f"[green]Created Dockerfile[/] [dim]({tpl['name']})[/]")
 
     dockerignore_path = Path(".dockerignore")
     if not dockerignore_path.exists():
-        dockerignore_content = """\
-.git
-.gitignore
-node_modules
-__pycache__
-*.pyc
-.env
-.venv
-.dockerignore
-Dockerfile
-README.md
-.idea
-.vscode
-"""
-        dockerignore_path.write_text(dockerignore_content, encoding="utf-8")
+        dockerignore_path.write_text(_DOCKERIGNORE, encoding="utf-8", newline="\n")
         console.print("[green]Created .dockerignore[/]")
 
     console.print()
     console.print(
         Syntax(tpl["dockerfile"], "dockerfile", theme="monokai", line_numbers=True)
+    )
+    console.print(
+        "\n[dim]Check that file names and ports match your project, then run:[/] "
+        "[cyan]docker build -t myapp .[/]"
     )

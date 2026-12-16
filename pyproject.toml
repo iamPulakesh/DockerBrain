@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dockerbrain"
-version = "1.4.1"
+version = "1.5.0"
 description = "Dockerfile and container monitoring, analysis, and optimization CLI."
 readme = "PYPI_README.md"
 requires-python = ">=3.10"
@@ -24,9 +24,9 @@ classifiers = [
 ]
 dependencies = [
     "click>=8.0",
-    "docker>=6.0",
-    "rich>=13.0",
-    "textual>=0.85",
+    "docker>=7.0",
+    "rich>=13.3.3",
+    "textual>=4.0",
 ]
 
 [project.optional-dependencies]
@@ -39,7 +39,7 @@ anthropic = ["anthropic>=0.30"]
 all = ["openai>=1.0", "anthropic>=0.30"]
 
 [project.scripts]
-dockerb = "dockerbrain.cli:cli"
+dockerb = "dockerbrain.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/iamPulakesh/DockerBrain"
@@ -49,6 +49,9 @@ Issues = "https://github.com/iamPulakesh/DockerBrain/issues"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["dockerbrain*"]
+
+[tool.setuptools.package-data]
+"dockerbrain.templates.data" = ["*.Dockerfile"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

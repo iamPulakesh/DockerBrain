@@ -1,8 +1,7 @@
 FROM gradle:8-jdk21-alpine AS builder
 
 WORKDIR /app
-COPY build.gradle.kts settings.gradle.kts ./
-COPY src ./src
+COPY . .
 
 RUN gradle buildFatJar --no-daemon
 

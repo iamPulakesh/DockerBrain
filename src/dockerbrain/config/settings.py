@@ -1,19 +1,24 @@
-"""LLMConfig dataclass, provider defaults, and configuration loading."""
+"""LLM and monitor configuration loading."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dockerbrain.config.rc_file import read_rc_section
-from dockerbrain.ui.cli.console import get_console
-from dockerbrain.ui.cli.panels import print_missing_key_error
+from dockerbrain.llm.errors import (
+    LLMConfigError,
+    MissingAPIKeyError,
+    UnsupportedProviderError,
+)
 
 _PROVIDER_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "",  # uses anthropic SDK
 }
 
-_VALID_PROVIDERS = set(_PROVIDER_BASE_URLS.keys())
+VALID_PROVIDERS = tuple(sorted(_PROVIDER_BASE_URLS))
+
+_SETUP_HINT = "Run 'dockerb init' to set it up, or 'dockerb config' to edit the file."
 
 
 @dataclass
@@ -22,40 +27,77 @@ class LLMConfig:
 
     provider: str
     model: str
-    api_key: str
-    base_url: str
+    api_key: str = field(repr=False)
+    base_url: str = ""
 
 
 def load_llm_config() -> LLMConfig:
     """Resolve LLM configuration from .dockerbrainrc only."""
-    console = get_console()
-
     rc = read_rc_section("llm")
-    provider = rc.get("provider")
-    if not provider:
-        raise ValueError("Missing 'provider' in config! Run 'dockerb config' or set it in ~/.dockerbrain/.dockerbrainrc")
-    provider = provider.lower().strip()
 
-    if provider not in _VALID_PROVIDERS:
-        console.print(
-            f"[red bold]Unknown LLM provider:[/] [cyan]{provider}[/]\n"
-            f"[dim]Valid providers: {', '.join(sorted(_VALID_PROVIDERS))}[/]"
+    provider = (rc.get("provider") or "").lower()
+    if not provider:
+        raise LLMConfigError(f"Missing 'provider' in config. {_SETUP_HINT}")
+    if provider not in _PROVIDER_BASE_URLS:
+        raise UnsupportedProviderError(
+            f"Unknown LLM provider: '{provider}'. Valid providers: {', '.join(VALID_PROVIDERS)}."
         )
-        raise ValueError(f"Unknown LLM provider: {provider}")
 
     model = rc.get("model")
     if not model:
-        raise ValueError("Missing 'model' in config! Please set it in ~/.dockerbrain/.dockerbrainrc")
-    base_url = rc.get("base_url") or _PROVIDER_BASE_URLS[provider]
-    api_key = rc.get("api_key") or ""
+        raise LLMConfigError(f"Missing 'model' in config. {_SETUP_HINT}")
 
+    api_key = rc.get("api_key")
     if not api_key:
-        print_missing_key_error()
-        raise ValueError("Missing API key! Run 'dockerb config' to set up API key.")
+        raise MissingAPIKeyError(f"Missing API key in config. {_SETUP_HINT}")
 
     return LLMConfig(
         provider=provider,
         model=model,
         api_key=api_key,
-        base_url=base_url,
+        base_url=rc.get("base_url") or _PROVIDER_BASE_URLS[provider],
     )
+
+
+@dataclass
+class MonitorConfig:
+    """Settings from the [monitor] section, with defaults for anything unset."""
+
+    interval: int = 1
+    alert_memory_pct: float = 70.0
+    alert_cpu_idle: float = 0.1
+    idle_consecutive_polls: int = 5
+    history_days: int = 7
+    warnings: list[str] = field(default_factory=list, compare=False)
+
+
+# key -> (type, minimum, maximum)
+_MONITOR_RULES: dict[str, tuple[type, float, float]] = {
+    "interval": (int, 1, 3600),
+    "alert_memory_pct": (float, 1, 100),
+    "alert_cpu_idle": (float, 0, 100),
+    "idle_consecutive_polls": (int, 1, 100_000),
+    "history_days": (int, 0, 36_500),
+}
+
+
+def load_monitor_config() -> MonitorConfig:
+    """Load [monitor] settings. A bad value falls back to its default with a warning."""
+    cfg = MonitorConfig()
+    for key, raw in read_rc_section("monitor").items():
+        rule = _MONITOR_RULES.get(key)
+        if rule is None or raw == "":
+            continue
+        kind, low, high = rule
+        try:
+            value = kind(raw)
+            if not low <= value <= high:
+                raise ValueError
+        except ValueError:
+            cfg.warnings.append(
+                f"Ignoring invalid [monitor] {key} = {raw!r} "
+                f"(expected a number from {low:g} to {high:g}); using {getattr(cfg, key):g}."
+            )
+            continue
+        setattr(cfg, key, value)
+    return cfg

@@ -4,45 +4,35 @@ from __future__ import annotations
 
 from typing import Iterator
 
-from dockerbrain.llm.base import LLMProvider, strip_code_fences
-from dockerbrain.ui.cli.console import get_console
+from dockerbrain.llm.base import LLMProvider
+from dockerbrain.llm.errors import EmptyResponseError, SDKNotInstalledError
+
+# Current Claude models think before answering, and thinking counts toward this limit.
+_MAX_TOKENS = 16000
 
 
 class AnthropicProvider(LLMProvider):
     """LLM provider for Anthropic Claude."""
 
-    def generate(self, prompt: str, system_instruction: str) -> str:
-        anthropic = self._import_sdk()
-        client = anthropic.Anthropic(api_key=self.config.api_key)
-        response = client.messages.create(
-            model=self.config.model,
-            max_tokens=4096,
-            system=system_instruction,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = response.content[0].text if response.content else ""
-        return strip_code_fences(text)
-
     def stream(self, prompt: str, system_instruction: str) -> Iterator[str]:
-        anthropic = self._import_sdk()
-        client = anthropic.Anthropic(api_key=self.config.api_key)
+        try:
+            import anthropic
+        except ImportError as exc:
+            raise SDKNotInstalledError("anthropic") from exc
+
+        client = anthropic.Anthropic(
+            api_key=self.config.api_key, base_url=self.config.base_url or None
+        )
+        got_text = False
         with client.messages.stream(
             model=self.config.model,
-            max_tokens=4096,
+            max_tokens=_MAX_TOKENS,
             system=system_instruction,
             messages=[{"role": "user", "content": prompt}],
         ) as stream:
             for text in stream.text_stream:
+                got_text = got_text or bool(text)
                 yield text
-
-    @staticmethod
-    def _import_sdk():
-        try:
-            import anthropic
-            return anthropic
-        except ImportError:
-            console = get_console()
-            console.print(
-                '[red]Anthropic SDK is missing.[/] Run: [cyan]pip install "dockerbrain[anthropic]"[/]'
-            )
-            raise SystemExit(1)
+            if not got_text:
+                reason = stream.get_final_message().stop_reason
+                raise EmptyResponseError(f"The model returned no answer (reason: {reason}).")

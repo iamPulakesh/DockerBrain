@@ -1,35 +1,35 @@
 from __future__ import annotations
-import docker
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import docker
+
 
 class DockerActionService:
     """Service to handle Docker actions for the TUI."""
+
     def __init__(self, client: docker.DockerClient):
         self.client = client
 
-    def stop_container(self, name: str) -> None:
-        ctr = self.client.containers.get(name)
-        ctr.stop()
+    def start_container(self, name: str) -> None:
+        self.client.containers.get(name).start()
 
-    def pause_container(self, name: str, status: str) -> str:
-        ctr = self.client.containers.get(name)
-        if status == "running":
-            ctr.pause()
-            return f"Paused {name}"
-        elif status == "paused":
-            ctr.unpause()
-            return f"Resumed {name}"
-        elif status in ("exited", "created"):
-            ctr.start()
-            return f"Started {name}"
-        return ""
+    def stop_container(self, name: str) -> None:
+        self.client.containers.get(name).stop()
+
+    def pause_container(self, name: str) -> None:
+        self.client.containers.get(name).pause()
+
+    def unpause_container(self, name: str) -> None:
+        self.client.containers.get(name).unpause()
 
     def restart_container(self, name: str) -> None:
-        ctr = self.client.containers.get(name)
-        ctr.restart()
+        self.client.containers.get(name).restart()
 
     def remove_container(self, name: str) -> None:
-        ctr = self.client.containers.get(name)
-        ctr.remove(force=True)
+        # No force: if it was started again in the meantime, Docker should refuse.
+        self.client.containers.get(name).remove()
 
     def fetch_logs(self, name: str, tail: int = 200) -> str:
         ctr = self.client.containers.get(name)

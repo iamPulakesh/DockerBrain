@@ -1,40 +1,76 @@
 """CLI entry point — assembles all subcommands."""
 
-import platform
-import threading
 import atexit
+import errno
+import os
+import sys
+import threading
 
 import click
 
 from dockerbrain import __version__
 
-_UPDATE_AVAILABLE = None
+# Commands that run long enough to look for a new release in the background.
+_LONG_RUNNING = ("monitor", "suggest")
 
 
-def _run_update_check() -> None:
-    global _UPDATE_AVAILABLE
-    from dockerbrain.cli.update_check import check_for_updates
+def _upgrade_command() -> str:
+    """The upgrade command that matches how this copy was installed."""
+    from pathlib import Path
 
-    _UPDATE_AVAILABLE = check_for_updates()
+    parts = Path(sys.prefix).parts
+    if "uv" in parts and "tools" in parts:
+        return "uv tool upgrade dockerbrain"
+    return "pip install --upgrade dockerbrain"
 
 
-def _print_update_notice() -> None:
-    if _UPDATE_AVAILABLE:
-        from rich.console import Console
+def _make_output_safe() -> None:
+    """Never crash on a character the output cannot show.
 
-        console = Console(stderr=True)
-        console.print(
-            f"\n[bold yellow]Notice:[/] A new release of DockerBrain is available! ([red]{__version__}[/] -> [green]{_UPDATE_AVAILABLE}[/])"
-        )
-        console.print(
-            "[dim]To update, run:[/] [cyan]pip install --upgrade dockerbrain[/]\n"
-        )
+    On Windows, piped output uses a legacy encoding that lacks characters such as
+    arrows, which AI answers often contain.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
+def _is_closed_pipe(exc: OSError) -> bool:
+    """Windows reports writing to a closed pipe as EINVAL rather than EPIPE."""
+    codes = (errno.EPIPE, errno.EINVAL) if sys.platform == "win32" else (errno.EPIPE,)
+    return exc.errno in codes and not sys.stdout.isatty()
+
+
+def _schedule_update_notice(command: str) -> None:
+    """Show a notice on exit if a newer release is known; refresh that knowledge if old."""
+    from dockerbrain.cli.update_check import read_cache, refresh_cache
+
+    latest, stale = read_cache()
+    if latest:
+        atexit.register(_print_update_notice, latest)
+    if stale and command in _LONG_RUNNING:
+        # Delayed, so it does not compete with the command's own startup.
+        timer = threading.Timer(3.0, refresh_cache)
+        timer.daemon = True
+        timer.start()
+
+
+def _print_update_notice(latest: str) -> None:
+    from rich.console import Console
+
+    console = Console(stderr=True)
+    console.print(
+        f"\n[bold yellow]Notice:[/] A new release of DockerBrain is available! ([red]{__version__}[/] -> [green]{latest}[/])"
+    )
+    console.print(f"[dim]To update, run:[/] [cyan]{_upgrade_command()}[/]\n")
 
 
 def print_version(ctx: click.Context, _param: click.Parameter, value: bool) -> None:
     """Print version with build metadata and exit."""
     if not value or ctx.resilient_parsing:
         return
+    import platform
+
     click.echo(
         f"dockerbrain v{__version__} "
         f"(Python {platform.python_version()}, {platform.system()} {platform.machine()})"
@@ -59,10 +95,18 @@ class _HiddenHelpGroup(click.Group):
     command_class = _HiddenHelpCommand
 
     def invoke(self, ctx: click.Context):
+        _make_output_safe()
         if ctx.invoked_subcommand is not None:
-            threading.Thread(target=_run_update_check, daemon=True).start()
-            atexit.register(_print_update_notice)
-        return super().invoke(ctx)
+            _schedule_update_notice(ctx.invoked_subcommand)
+        try:
+            return super().invoke(ctx)
+        except OSError as exc:
+            if not _is_closed_pipe(exc):
+                raise
+            # The reader (for example `| head`) has what it wanted; end quietly.
+            sys.stdout = open(os.devnull, "w")
+            ctx.exit(0)
+
 
 _LAZY_COMMANDS: dict[str, tuple[str, str]] = {
     "monitor": ("dockerbrain.cli.monitor_cmd", "monitor"),
@@ -85,14 +129,17 @@ class _LazyGroup(_HiddenHelpGroup):
             return None
         mod_name, func_name = _LAZY_COMMANDS[cmd_name]
         import importlib
-        
+
         mod = importlib.import_module(mod_name)
         return getattr(mod, func_name)
 
 
-@click.group(cls=_LazyGroup, add_help_option=False)
+@click.group(
+    cls=_LazyGroup, add_help_option=False, context_settings={"help_option_names": ["-h", "--help"]}
+)
 @click.option(
     "--help",
+    "-h",
     is_flag=True,
     is_eager=True,
     expose_value=False,
@@ -110,4 +157,11 @@ class _LazyGroup(_HiddenHelpGroup):
     help="Check DockerBrain version.",
 )
 def cli() -> None:
-    pass
+    """Monitor, debug and optimize your Docker containers.
+
+    \b
+    New here?
+      dockerb monitor    Open the live dashboard (no setup needed)
+      dockerb init       Set up AI features
+      dockerb env        Check that everything works
+    """

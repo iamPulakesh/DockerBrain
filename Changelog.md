@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.5.0 — Reliability & Ease of Use
+
+**Fixed**
+
+- **Empty Dockerfiles:** `dockerb template use` wrote an empty file because the templates were missing from the published package.
+- **Dashboard crash:** Scan Issues (`i`) closed the whole dashboard when the LLM SDK was not installed.
+- **Wrong status:** Stopped and crashed containers showed `HEALTHY` or `IDLE`. They now show the exit code or `OUT OF MEMORY`, and failing health checks show `UNHEALTHY`.
+- **Ignored settings:** The `[monitor]` section of the config file now takes effect.
+- **Logs:** Scrolling up no longer snaps back to the bottom, colored logs display correctly, and scan results no longer mix with logs.
+- **AI answers:** Text in brackets such as `uvicorn[standard]` was dropped or crashed the command, and answers with text around the JSON were rejected.
+- **Piped output** no longer crashes on Windows.
+- **Templates:** Fixed `rust` (shipped a placeholder program), `cpp`, `angular`, `bun`, `go`, `rails`, `ktor`, `gradle`, `spring` and `nextjs`.
+
+**Improved**
+
+- **Instant start:** `dockerb monitor` shows your containers right away and loads the rest behind them. Other commands start faster too.
+- **Faster polling:** A dashboard refresh takes a fraction of a second instead of several, rows update in place, and columns no longer shift.
+- **No restart needed:** The dashboard waits for Docker if it is not running yet, instead of exiting.
+- **Guided `dockerb init`**, and `dockerb env` now separates real problems from optional features.
+- **Safer remove:** `x` asks for confirmation.
+- **Privacy:** Values that look like credentials are masked before anything is sent to an LLM.
+- **`dockerb suggest`** works without recorded history, accepts a folder for `-f`, explains errors clearly, returns a non-zero exit code on failure, and can repeat the previous answer with `--last`.
+- **`dockerb template <name>`** works as a shortcut.
+- **Docker contexts** (Colima, Docker Desktop on Linux) are detected.
+
+**Changed**
+
+- Metrics older than 7 days are deleted when the monitor starts. Set `history_days = 0` to keep everything.
+- Now requires `textual>=4.0`, `docker>=7.0` and `rich>=13.3.3`.
+
 ## v1.4.0 — Feature Cleanups, Tuning and Bug Fixes (2026-08-08)
 
 - **Removed Providers:** Removed Gemini, Groq, and Ollama LLM support. Only OpenAI and Anthropic models are supported.

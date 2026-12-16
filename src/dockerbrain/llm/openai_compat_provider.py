@@ -4,28 +4,20 @@ from __future__ import annotations
 
 from typing import Iterator
 
-from dockerbrain.llm.base import LLMProvider, strip_code_fences
-from dockerbrain.ui.cli.console import get_console
+from dockerbrain.llm.base import LLMProvider
+from dockerbrain.llm.errors import EmptyResponseError, SDKNotInstalledError
 
 
 class OpenAICompatProvider(LLMProvider):
     """LLM provider for OpenAI-compatible APIs (OpenAI)."""
 
-    def generate(self, prompt: str, system_instruction: str) -> str:
-        OpenAI = self._import_sdk()
-        client = OpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
-        response = client.chat.completions.create(
-            model=self.config.model,
-            messages=[
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": prompt},
-            ],
-        )
-        return strip_code_fences(response.choices[0].message.content or "")
-
     def stream(self, prompt: str, system_instruction: str) -> Iterator[str]:
-        OpenAI = self._import_sdk()
-        client = OpenAI(api_key=self.config.api_key, base_url=self.config.base_url)
+        try:
+            from openai import OpenAI
+        except ImportError as exc:
+            raise SDKNotInstalledError("openai") from exc
+
+        client = OpenAI(api_key=self.config.api_key, base_url=self.config.base_url or None)
         stream = client.chat.completions.create(
             model=self.config.model,
             messages=[
@@ -34,19 +26,11 @@ class OpenAICompatProvider(LLMProvider):
             ],
             stream=True,
         )
+        got_text = False
         for chunk in stream:
             delta = chunk.choices[0].delta if chunk.choices else None
             if delta and delta.content:
+                got_text = True
                 yield delta.content
-
-    @staticmethod
-    def _import_sdk():
-        try:
-            from openai import OpenAI
-            return OpenAI
-        except ImportError:
-            console = get_console()
-            console.print(
-                '[red]OpenAI SDK is missing.[/] Run: [cyan]pip install "dockerbrain[openai]"[/]'
-            )
-            raise SystemExit(1)
+        if not got_text:
+            raise EmptyResponseError("The model returned no answer.")

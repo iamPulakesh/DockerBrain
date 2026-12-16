@@ -13,13 +13,20 @@ Complete DockerBrain's setup by installing the package via pip. To install this 
 **Recommended**:
 
 ```bash
-uv tool install dockerbrain
+uv tool install "dockerbrain[all]"
 ```
 
 **Or with pip:**
 
 ```bash
-pip install dockerbrain 
+pip install "dockerbrain[all]"
+```
+
+`[all]` includes the OpenAI and Anthropic SDKs for the AI features. Plain `dockerbrain` is enough for monitoring and templates.
+
+```bash
+dockerb monitor    # live dashboard
+dockerb init       # set up AI features
 ```
 
 ## Contact
