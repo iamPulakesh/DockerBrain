@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.5.0 — Reliability & Ease of Use (Unreleased)
+## v1.5.0 — Reliability & Ease of Use
 
 **Fixed**
 
